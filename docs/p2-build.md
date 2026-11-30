@@ -62,9 +62,69 @@ I ran the SQL in this order in BigQuery (`data732`, location `US`):
 1. [02_ingest.sql](../sql/02_ingest.sql) — creates the datasets and replaces both Raw tables.
 2. [03_curate.sql](../sql/03_curate.sql) — replaces the Curated tables, dimensions, and fact.
 3. [04_acceptance.sql](../sql/04_acceptance.sql) — checks the results without changing data.
+4. [05_serving.sql](../sql/05_serving.sql) — creates the Serving tables (added in P3).
+5. [06_report_check.sql](../sql/06_report_check.sql) — checks Curated against Serving without changing data (added in P3).
 
 The scripts need access to the public NOAA tables and permission to create tables in `data732`. I saved the P2 weather Raw backup before any further reload, because `02_ingest.sql` replaces the Raw tables. I will keep that backup for the P3 source comparison.
 
 These results describe weather stations, not individual facilities. In P3, I will build Serving, check its counts against Curated, and test reruns and the -20°F and -15°F cold definitions. I will also compare the P2 Raw backup with NOAA to see whether new source changes affect the selected stations and results.
 
 I used ChatGPT to help draft the plan and the SQL. I ran the queries in BigQuery and checked the results myself.
+
+## P3 — Serving, reliability, quality, and lineage
+
+### Part 1. Build Serving
+
+I ran [05_serving.sql](../sql/05_serving.sql) in `data732` (`US`) to create `weather_serving.ref_cold_definition` and `weather_serving.serving_station_cold_summary`. Facilities operations managers can use the summary to compare cold conditions at the selected Minnesota stations. One Serving row represents one station and one cold definition version for 2025. There are 85 stations and two versions, so Serving has 170 rows.
+
+| Serving measure | V1 (≤ -20°F) | V2 (≤ -15°F) |
+|---|---:|---:|
+| Valid TMIN days | 30,518 | 30,518 |
+| Extreme cold days | 534 | 982 |
+| Cold days with valid paired SNOW | 531 | 976 |
+| Cold with measurable snowfall | 48 | 98 |
+
+As planned in P1, I kept both definitions in Serving. V1 still gives 534 extreme cold days, while V2 gives 982, or 448 more, using the same valid TMIN days. I use all valid TMIN days for `extreme_cold_days` and paired TMIN and SNOW days for `cold_paired_days` and `cold_and_snow_days`. These counts represent station-days, not distinct dates or individual facilities.
+
+### Part 2. Report check and field trace
+
+I ran [06_report_check.sql](../sql/06_report_check.sql) to calculate expected Serving measures directly from the Curated daily fact, separately for each station and definition. The expected and observed number of station-definition groups were both 170. I found 0 missing, 0 duplicate, and 0 mismatched groups across the six measures. The comparison checks that the six Serving counts match the Curated counts calculated with the intended thresholds. I compared them by station and definition for the annual summary rather than by station and month as planned in P1.
+
+| Cold count | Expected from Curated | Observed in Serving | Difference |
+|---|---:|---:|---:|
+| V1 extreme cold days | 534 | 534 | 0 |
+| V2 extreme cold days | 982 | 982 | 0 |
+
+For lineage, NOAA TMIN `value` and `qflag` go to Raw. A valid observation is converted from tenths of Celsius to Fahrenheit as `fact_station_daily_weather.tmin_f`. Serving `extreme_cold_days` counts Fact rows with valid TMIN and `tmin_f <= threshold_f`, using V1 or V2 from `ref_cold_definition`. Serving `cold_and_snow_days` also requires valid SNOW, `snow_mm > 0`, and `trace_snow = 0`.
+
+### Part 3. Same-input rerun, update, and restore
+
+I used `data732.weather_raw.raw_weather_2025_p2_backup` and the saved Raw station table as fixed inputs. I compared the weather fields and record counts in the backup with the P2 Raw table, excluding `loaded_at`, and found no differences. I ran the tests in `data732.weather_p3_test` without changing the main tables. The rebuild, update, and restore steps are in [07_reliability.sql](../sql/07_reliability.sql).
+
+With the same input, the full test rebuild selected 85 stations and produced 31,025 Fact rows. Both the original and rerun Serving tables had 170 rows, with 0 original-only and 0 rerun-only rows.
+
+I used `UPDATE` in the test Raw table to change the TMIN `value` for station `USC00210515` on January 3, 2025, from -283 to -300. In a separate station-day check, I observed Curated TMIN change from -18.94°F to -22°F. I expected V1 cold days to increase by one and V2 to stay the same because the original temperature already met the V2 threshold. SNOW was 0 mm, so I expected the cold-with-snow counts to stay the same. The downstream rebuild matched these expectations.
+
+I then restored the Raw value to -283 with another `UPDATE` and reran the downstream steps.
+
+| Measure | Original | Changed | Restored |
+|---|---:|---:|---:|
+| Raw TMIN value (tenths of °C) | -283 | -300 | -283 |
+| V1 extreme cold days | 534 | 535 | 534 |
+| V1 cold paired days | 531 | 532 | 531 |
+| V1 cold with measurable snowfall | 48 | 48 | 48 |
+| V2 extreme cold days | 982 | 982 | 982 |
+| V2 cold paired days | 976 | 976 | 976 |
+| V2 cold with measurable snowfall | 98 | 98 | 98 |
+
+After restoration, both Serving set comparisons returned 0 different rows. The original results were restored.
+
+### Source change investigation
+
+On November 20, 2026, I compared the November 7 P2 Raw backup with NOAA using the station IDs in the saved `raw_stations` table. The queries are in [08_source_change.sql](../sql/08_source_change.sql). SNOW was unchanged, while TMIN increased by a net 119 rows (59,729 to 59,848). The record comparison found 180 added-side and 61 removed-side TMIN rows, all outside the selected 85 stations. Repeating the eligibility rules gave the same 85 stations, with none newly eligible or no longer eligible. So the observed changes would not affect my results with the same station metadata. I cannot confirm why NOAA changed these records or identify the earlier +67 and -139 row differences record by record without the P0 and P1 snapshots.
+
+### Run notes and limitations
+
+After the five main steps in Section 4, run [07_reliability.sql](../sql/07_reliability.sql) for the test rebuilds and [08_source_change.sql](../sql/08_source_change.sql) for the source comparison. The tests require the P2 weather backup, the saved Raw station table, and the original Serving table. The reliability script writes only to the test dataset, and the source comparison is read-only. Rerunning `02_ingest.sql` may capture newer NOAA data, including station metadata, so keep the P2 inputs unchanged until the tests are complete.
+
+I used ChatGPT to help organize the P3 note and SQL files. I ran the test stages separately in BigQuery and checked their results. I have not run the combined `07_reliability.sql` file in one pass.

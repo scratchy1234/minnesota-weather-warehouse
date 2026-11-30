@@ -2,9 +2,9 @@
 
 SEIS 732 — Data Warehousing
 
-This project uses NOAA weather data to compare extreme cold and snowfall across selected Minnesota stations. I plan to use a BigQuery data warehouse and dashboard to support winter preparation and maintenance planning for facilities operations managers.
+This project uses NOAA weather data to compare extreme cold and snowfall across selected Minnesota stations. I use a BigQuery data warehouse and plan to build a dashboard to support winter preparation and maintenance planning for facilities operations managers.
 
-P0 checked the source and project feasibility. P1 defined the daily weather model and planned the warehouse. In P2, I built the Raw and Curated tables and checked the results. I will build Serving in P3.
+P0 checked the source and feasibility. P1 defined the daily model and the plan. P2 built Raw and Curated. In P3, I built Serving, checked its counts, and tested a rerun, update, and restore.
 
 ## P0 Files
 
@@ -24,6 +24,15 @@ P0 checked the source and project feasibility. P1 defined the daily weather mode
 - [Ingestion SQL](sql/02_ingest.sql)
 - [Curation SQL](sql/03_curate.sql)
 - [Acceptance SQL](sql/04_acceptance.sql)
+
+## P3 Files
+
+- [Serving SQL](sql/05_serving.sql)
+- [Report Check SQL](sql/06_report_check.sql)
+- [Rerun, Update, and Restore SQL](sql/07_reliability.sql)
+- [Source Change SQL](sql/08_source_change.sql)
+
+P3 explanations and observed results are in the [updated P2 Build](docs/p2-build.md#p3--serving-reliability-quality-and-lineage).
 
 ## Data Source
 
