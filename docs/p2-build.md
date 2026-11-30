@@ -119,12 +119,12 @@ I then restored the Raw value to -283 with another `UPDATE` and reran the downst
 
 After restoration, both Serving set comparisons returned 0 different rows. The original results were restored.
 
+I ran the reliability tests separately in BigQuery and have not run the combined script in one pass. Reloading Raw may capture newer NOAA data, so I used the saved P2 inputs for these tests.
+
 ### Source change investigation
 
-On November 20, 2026, I compared the November 7 P2 Raw backup with NOAA using the station IDs in the saved `raw_stations` table. The queries are in [08_source_change.sql](../sql/08_source_change.sql). SNOW was unchanged, while TMIN increased by a net 119 rows (59,729 to 59,848). The record comparison found 180 added-side and 61 removed-side TMIN rows, all outside the selected 85 stations. Repeating the eligibility rules gave the same 85 stations, with none newly eligible or no longer eligible. So the observed changes would not affect my results with the same station metadata. I cannot confirm why NOAA changed these records or identify the earlier +67 and -139 row differences record by record without the P0 and P1 snapshots.
+On November 20, 2026, I ran [08_source_change.sql](../sql/08_source_change.sql) to compare the P2 Raw backup with NOAA using the same station IDs. SNOW was unchanged, while TMIN increased by 119 rows, from 59,729 to 59,848. The comparison found 180 added-side and 61 removed-side rows.
 
-### Run notes and limitations
+All changes occurred outside the selected 85 stations. I reapplied the station coverage rules and obtained the same 85 stations. Therefore, these changes would not affect my results with the same station metadata.
 
-After the five main steps in Section 4, run [07_reliability.sql](../sql/07_reliability.sql) for the test rebuilds and [08_source_change.sql](../sql/08_source_change.sql) for the source comparison. The tests require the P2 weather backup, the saved Raw station table, and the original Serving table. The reliability script writes only to the test dataset, and the source comparison is read-only. Rerunning `02_ingest.sql` may capture newer NOAA data, including station metadata, so keep the P2 inputs unchanged until the tests are complete.
-
-I used ChatGPT to help organize the P3 note and SQL files. I ran the test stages separately in BigQuery and checked their results. I have not run the combined `07_reliability.sql` file in one pass.
+I used ChatGPT to help draft the SQL and revise the build note. I ran the queries in BigQuery and checked the results myself.
